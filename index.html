@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>LiquidBase — Firebase Editor</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+<style>
+/* ═══════════════════════════════════════════════
+   DESIGN TOKENS
+═══════════════════════════════════════════════ */
+:root{
+  --bg:#080808;--bg2:#0f0f0f;--bg3:#161616;--bg4:#1d1d1d;
+  --red:#cc0000;--red2:#ff2222;--red3:rgba(204,0,0,.12);
+  --green:#3ddd88;--blue:#4aadff;--orange:#ffaa44;--purple:#bb77ff;
+  --border:rgba(255,255,255,.07);--border2:rgba(255,255,255,.13);
+  --text:#e2e2e2;--muted:#777;--muted2:#444;
+  --D:'Bebas Neue',cursive;--M:'JetBrains Mono',monospace;--B:'Rajdhani',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{
+  color:var(--text);font-family:var(--B);font-size:14px;
+  background-color:var(--bg);
+  background-image:radial-gradient(ellipse 100% 60% at 50% 0%,rgba(140,0,0,.3) 0%,transparent 60%),
+                   radial-gradient(ellipse 60% 40% at 20% 100%,rgba(100,0,0,.15) 0%,transparent 60%);
+  background-attachment:fixed;
+}
+
+/* ─── LOCK ──────────────────────────────────── */
+#lock{
+  position:fixed;inset:0;z-index:9999;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;
+  background:#000;overflow:hidden;
+}
+#lock::before{
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(255,255,255,.012) 3px,rgba(255,255,255,.012) 4px);
+  animation:scanScroll 8s linear infinite;
+}
+#lock::after{
+  content:'';position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse 80% 60% at 50% 45%,rgba(150,0,0,.25) 0%,transparent 70%);
+}
+@keyframes scanScroll{to{background-position:0 100px}}
+.scan-line{
+  position:absolute;left:0;right:0;height:1px;z-index:1;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(204,0,0,.5),transparent);
+  animation:scanRun 4s ease-in-out infinite;
+}
+.scan-line:nth-child(2){animation-delay:2.1s;opacity:.4}
+@keyframes scanRun{0%{top:-2px;opacity:0}8%{opacity:1}92%{opacity:1}100%{top:102%;opacity:0}}
+
+.lock-logo{
+  position:relative;z-index:2;font-family:var(--D);
+  font-size:clamp(3rem,8vw,5.5rem);letter-spacing:14px;color:#fff;
+  text-shadow:0 0 40px rgba(204,0,0,.6),0 0 90px rgba(204,0,0,.2);
+  animation:logoPulse 3s ease-in-out infinite alternate;margin-bottom:2px;
+}
+@keyframes logoPulse{
+  from{text-shadow:0 0 30px rgba(204,0,0,.5),0 0 70px rgba(204,0,0,.15)}
+  to  {text-shadow:0 0 60px rgba(204,0,0,.9),0 0 130px rgba(204,0,0,.35)}
+}
+.lock-sub{
+  position:relative;z-index:2;font-family:var(--M);font-size:.72rem;
+  letter-spacing:5px;color:var(--red2);text-transform:uppercase;
+  margin-bottom:44px;opacity:.8;
+}
+.lock-card{
+  position:relative;z-index:2;width:min(380px,92vw);
+  background:rgba(255,255,255,.024);
+  border:1px solid rgba(255,255,255,.09);border-top-color:rgba(255,255,255,.16);
+  border-radius:16px;padding:30px 34px 26px;
+  backdrop-filter:blur(18px);
+  box-shadow:0 30px 80px rgba(0,0,0,.85),inset 0 1px 0 rgba(255,255,255,.06);
+}
+.lock-card::before{
+  content:'';position:absolute;inset:0;border-radius:16px;pointer-events:none;
+  background:linear-gradient(140deg,rgba(204,0,0,.07) 0%,transparent 50%);
+}
+.lc-icon{font-size:1.9rem;text-align:center;margin-bottom:7px;filter:drop-shadow(0 0 10px rgba(204,0,0,.55))}
+.lc-title{font-family:var(--D);font-size:1.55rem;letter-spacing:4px;text-align:center;margin-bottom:3px}
+.lc-hint{font-family:var(--M);font-size:.68rem;color:var(--muted);text-align:center;letter-spacing:1px;text-transform:uppercase;margin-bottom:22px}
+
+/* loading spinner */
+#lk-loading{text-align:center;padding:6px 0 14px}
+.spin{width:30px;height:30px;border-radius:50%;border:2px solid rgba(204,0,0,.18);border-top-color:var(--red);margin:0 auto 10px;animation:spin .75s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin-txt{font-family:var(--M);font-size:.7rem;color:var(--muted);letter-spacing:2px}
+
+/* setup notice */
+#lk-setup{
+  background:rgba(255,170,68,.05);border:1px solid rgba(255,170,68,.2);
+  border-radius:8px;padding:12px 14px;font-family:var(--M);font-size:.71rem;
+  color:var(--orange);line-height:1.75;display:none;
+}
+#lk-setup b{color:#fff}
+#lk-setup code{background:rgba(255,255,255,.08);padding:1px 5px;border-radius:3px;font-size:.68rem}
+
+/* form */
+#lk-form{display:none}
+.lk-lbl{font-family:var(--M);font-size:.67rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:6px}
+.lk-iw{position:relative;margin-bottom:10px}
+.lk-input{
+  width:100%;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);
+  border-radius:9px;padding:12px 14px 12px 44px;color:var(--text);
+  font-family:var(--M);font-size:.95rem;letter-spacing:5px;outline:none;
+  transition:border-color .2s,box-shadow .2s;
+}
+.lk-input:focus{border-color:rgba(204,0,0,.5);box-shadow:0 0 0 3px rgba(204,0,0,.09)}
+.lk-ico{position:absolute;left:13px;top:50%;transform:translateY(-50%);font-size:1.05rem;opacity:.33;pointer-events:none}
+.lk-err{min-height:17px;margin-bottom:9px;font-family:var(--M);font-size:.7rem;color:var(--red2);text-align:center;letter-spacing:1px}
+.lk-btn{
+  width:100%;border:none;border-radius:9px;background:var(--red);color:#fff;
+  font-family:var(--D);font-size:1.2rem;letter-spacing:4px;padding:13px;
+  cursor:pointer;box-shadow:0 4px 22px rgba(204,0,0,.42);
+  transition:background .14s,transform .1s,box-shadow .2s;
+}
+.lk-btn:hover{background:#df0000;transform:translateY(-2px);box-shadow:0 8px 30px rgba(204,0,0,.58)}
+.lk-btn:active{transform:none}
+@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
+.shake{animation:shake .38s ease}
+
+/* ─── APP SHELL ─────────────────────────────── */
+#app{display:flex;flex-direction:column;height:100vh}
+
+/* ─── TOPBAR ────────────────────────────────── */
+.topbar{
+  height:48px;flex-shrink:0;background:rgba(10,5,5,.92);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 16px;gap:10px;
+}
+.tb-logo{font-family:var(--D);font-size:1.3rem;letter-spacing:2px;color:var(--red);text-shadow:0 0 14px rgba(204,0,0,.5)}
+.tb-div{color:var(--muted2);font-size:.9rem}
+.tb-name{font-family:var(--D);font-size:.9rem;letter-spacing:4px;color:var(--muted)}
+.tb-crumb{
+  display:none;align-items:center;gap:4px;
+  font-family:var(--M);font-size:.7rem;
+  padding:3px 10px;background:rgba(255,255,255,.04);
+  border:1px solid var(--border2);border-radius:20px;max-width:360px;overflow:hidden;
+}
+.tb-crumb.show{display:flex}
+.crumb-col{color:var(--blue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb-doc{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb-sl{color:var(--muted2);flex-shrink:0}
+.tb-r{margin-left:auto;display:flex;align-items:center;gap:9px}
+.live-pill{
+  display:flex;align-items:center;gap:5px;
+  font-family:var(--M);font-size:.67rem;letter-spacing:1.5px;
+  padding:4px 10px;border-radius:20px;transition:all .35s;
+}
+.lp-on  {background:rgba(61,221,136,.08);border:1px solid rgba(61,221,136,.22);color:var(--green)}
+.lp-sync{background:rgba(74,173,255,.08);border:1px solid rgba(74,173,255,.28);color:var(--blue)}
+.lp-off {background:rgba(255,60,60,.08);border:1px solid rgba(255,60,60,.22);color:#ff5555}
+.ld{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.lp-on .ld{animation:ldPulse 2s infinite}
+@keyframes ldPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.65)}}
+.tb-sync{font-family:var(--M);font-size:.63rem;color:var(--muted2);white-space:nowrap}
+.tb-proj{font-family:var(--M);font-size:.67rem;color:var(--muted);background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:5px;padding:3px 9px}
+
+/* ─── LAYOUT ────────────────────────────────── */
+.layout{flex:1;display:grid;grid-template-columns:220px 280px 1fr;overflow:hidden}
+.panel{display:flex;flex-direction:column;border-right:1px solid rgba(255,255,255,.06);overflow:hidden;background:rgba(8,3,3,.7)}
+.panel:last-child{border-right:none}
+
+/* panel header */
+.ph{height:40px;flex-shrink:0;display:flex;align-items:center;padding:0 13px;gap:7px;background:rgba(12,6,6,.88);border-bottom:1px solid var(--border)}
+.ph-t{font-family:var(--D);font-size:.85rem;letter-spacing:3px;color:var(--muted);flex:1}
+.ph-t.lit{color:var(--text)}
+.ph-cnt{font-family:var(--M);font-size:.63rem;background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:10px;padding:1px 7px;color:var(--muted)}
+.rt-pill{
+  font-family:var(--M);font-size:.6rem;letter-spacing:1px;
+  background:rgba(61,221,136,.07);border:1px solid rgba(61,221,136,.2);
+  color:var(--green);border-radius:10px;padding:2px 7px;display:none;
+}
+.rt-pill.show{display:inline;animation:rtBlink .4s ease}
+@keyframes rtBlink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* panel body + footer */
+.pb{flex:1;overflow-y:auto}
+.pb::-webkit-scrollbar{width:3px}
+.pb::-webkit-scrollbar-thumb{background:rgba(255,255,255,.07);border-radius:2px}
+.pf{flex-shrink:0;padding:9px 12px;border-top:1px solid var(--border);background:rgba(12,6,6,.88)}
+
+/* search */
+.sw{flex-shrink:0;padding:7px 12px;border-bottom:1px solid var(--border);background:rgba(12,6,6,.88);display:none}
+.si{position:relative}
+.si::before{content:'⌕';position:absolute;left:8px;top:50%;transform:translateY(-50%);font-size:.95rem;color:var(--muted2);pointer-events:none}
+.si input{
+  width:100%;background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:7px;
+  padding:5px 10px 5px 27px;color:var(--text);font-family:var(--M);font-size:.73rem;outline:none;
+  transition:border-color .2s;
+}
+.si input:focus{border-color:rgba(204,0,0,.35)}
+
+/* ─── COLLECTION ITEMS ──────────────────────── */
+.col-item{
+  display:flex;align-items:center;gap:8px;padding:9px 12px;
+  cursor:pointer;border-bottom:1px solid rgba(255,255,255,.025);
+  transition:background .11s;user-select:none;
+}
+.col-item:hover{background:rgba(204,0,0,.05)}
+.col-item.active{background:rgba(204,0,0,.09);border-left:2px solid var(--red);padding-left:10px}
+.ci-ico{font-size:.9rem;opacity:.65;flex-shrink:0}
+.ci-name{font-family:var(--M);font-size:.77rem;color:var(--text);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.col-item.active .ci-name{color:#fff}
+.ci-cnt{font-family:var(--M);font-size:.63rem;color:var(--muted2);background:rgba(255,255,255,.05);border-radius:8px;padding:1px 6px;min-width:18px;text-align:center;flex-shrink:0}
+
+.add-row{display:flex;gap:5px}
+.mini-in{
+  flex:1;background:rgba(255,255,255,.05);border:1px solid var(--border2);
+  border-radius:7px;padding:6px 9px;color:var(--text);
+  font-family:var(--M);font-size:.74rem;outline:none;transition:border-color .2s;
+}
+.mini-in:focus{border-color:rgba(204,0,0,.4)}
+.mini-btn{
+  background:var(--red3);border:1px solid rgba(204,0,0,.3);border-radius:7px;
+  color:var(--red2);padding:6px 10px;font-size:.88rem;cursor:pointer;
+  transition:background .14s;flex-shrink:0;
+}
+.mini-btn:hover{background:rgba(204,0,0,.24)}
+
+/* ─── DOCUMENT ITEMS ────────────────────────── */
+.doc-item{
+  padding:8px 12px;cursor:pointer;
+  border-bottom:1px solid rgba(255,255,255,.025);transition:background .11s;
+}
+.doc-item:hover{background:rgba(204,0,0,.05)}
+.doc-item.active{background:rgba(204,0,0,.08);border-left:2px solid var(--red);padding-left:10px}
+.doc-item.flash{animation:docFlash .7s ease}
+@keyframes docFlash{0%{background:rgba(61,221,136,.22)}100%{background:transparent}}
+.di-id{font-family:var(--M);font-size:.75rem;color:var(--blue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-item.active .di-id{color:#88ccff}
+.di-prev{font-family:var(--M);font-size:.67rem;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.di-actions{margin-top:4px;display:flex;gap:4px}
+.di-del{
+  font-family:var(--M);font-size:.65rem;background:rgba(204,0,0,.08);
+  border:1px solid rgba(204,0,0,.18);color:#aa3333;border-radius:4px;
+  padding:2px 7px;cursor:pointer;transition:all .12s;
+}
+.di-del:hover{background:rgba(204,0,0,.24);color:var(--red2)}
+.doc-pf-lbl{font-family:var(--M);font-size:.63rem;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase;margin-bottom:5px}
+
+/* ─── FIELD EDITOR ──────────────────────────── */
+.doc-bar{
+  flex-shrink:0;display:none;align-items:center;gap:7px;
+  padding:6px 13px;border-bottom:1px solid var(--border);background:rgba(12,6,6,.88);
+}
+.db-id{font-family:var(--M);font-size:.71rem;color:var(--blue);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bb{
+  display:flex;align-items:center;gap:4px;
+  background:rgba(255,255,255,.05);border:1px solid var(--border2);border-radius:7px;
+  color:var(--muted);padding:5px 10px;font-family:var(--M);font-size:.7rem;
+  cursor:pointer;transition:all .13s;white-space:nowrap;
+}
+.bb:hover{color:var(--text);border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.08)}
+.bb.g{border-color:rgba(61,221,136,.22);color:var(--green)}
+.bb.g:hover{background:rgba(61,221,136,.09);border-color:var(--green)}
+.bb.r:hover{color:var(--red2);border-color:rgba(204,0,0,.4);background:var(--red3)}
+.unsaved-pill{
+  display:none;font-family:var(--M);font-size:.63rem;
+  background:rgba(255,170,68,.1);border:1px solid rgba(255,170,68,.25);
+  color:var(--orange);border-radius:10px;padding:2px 8px;
+  animation:uPulse 1.6s infinite;
+}
+.unsaved-pill.show{display:inline}
+@keyframes uPulse{0%,100%{opacity:1}50%{opacity:.5}}
+
+/* field rows */
+.fe-inner{padding:13px}
+.frow{
+  background:rgba(22,8,8,.85);border:1px solid var(--border);border-radius:9px;
+  margin-bottom:7px;overflow:hidden;transition:border-color .14s;
+}
+.frow:hover{border-color:var(--border2)}
+.frow.open{border-color:rgba(204,0,0,.28)}
+.frow.dirty{border-left:2px solid var(--orange)}
+.frow.lf{animation:liveFlash .85s ease}
+@keyframes liveFlash{0%{background:rgba(61,221,136,.16);border-color:rgba(61,221,136,.5)}100%{background:var(--bg3)}}
+
+.frow-h{display:flex;align-items:center;gap:7px;padding:8px 11px;cursor:pointer;user-select:none}
+.fw-key{font-family:var(--M);font-size:.77rem;color:var(--orange);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fw-type{font-family:var(--M);font-size:.6rem;border-radius:4px;padding:2px 6px;white-space:nowrap;flex-shrink:0}
+.ts {background:rgba(61,221,136,.08);color:var(--green);border:1px solid rgba(61,221,136,.2)}
+.tn {background:rgba(74,173,255,.08);color:var(--blue);border:1px solid rgba(74,173,255,.2)}
+.tb2{background:rgba(187,119,255,.08);color:var(--purple);border:1px solid rgba(187,119,255,.2)}
+.tnu{background:rgba(255,60,60,.08);color:#ff6666;border:1px solid rgba(255,60,60,.2)}
+.tm,.ta{background:rgba(255,170,68,.08);color:var(--orange);border:1px solid rgba(255,170,68,.2)}
+.fw-prev{font-family:var(--M);font-size:.7rem;color:var(--muted);max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dirty-dot{width:6px;height:6px;border-radius:50%;background:var(--orange);display:none;flex-shrink:0}
+.frow.dirty .dirty-dot{display:block}
+.fw-btns{display:flex;gap:3px;flex-shrink:0}
+.fw-btn{background:none;border:1px solid var(--border);border-radius:5px;color:var(--muted);padding:2px 7px;font-size:.68rem;cursor:pointer;font-family:var(--M);transition:all .11s}
+.fw-btn:hover{border-color:rgba(255,255,255,.2);color:var(--text)}
+.fw-btn.s{border-color:rgba(61,221,136,.22);color:var(--green)}
+.fw-btn.s:hover{background:rgba(61,221,136,.1);border-color:var(--green)}
+.fw-btn.d:hover{border-color:rgba(204,0,0,.4);color:var(--red2);background:var(--red3)}
+
+.frow-b{padding:0 11px 11px;display:none}
+.frow.open .frow-b{display:block}
+.fw-ta{
+  width:100%;background:rgba(255,255,255,.04);border:1px solid var(--border2);
+  border-radius:7px;padding:7px 9px;color:var(--green);font-family:var(--M);
+  font-size:.77rem;resize:vertical;min-height:50px;outline:none;transition:border-color .14s;
+}
+.fw-ta:focus{border-color:rgba(61,221,136,.38)}
+.fw-tsel{
+  margin-top:6px;background:rgba(255,255,255,.05);border:1px solid var(--border2);
+  border-radius:6px;color:var(--muted);padding:4px 8px;font-family:var(--M);font-size:.7rem;outline:none;
+}
+
+/* add field */
+.af-box{
+  margin-top:13px;background:rgba(255,255,255,.015);
+  border:1px dashed rgba(255,255,255,.08);border-radius:10px;padding:13px;
+}
+.af-label{font-family:var(--D);font-size:.82rem;letter-spacing:2px;color:var(--muted);margin-bottom:9px}
+.af-grid{display:grid;grid-template-columns:1fr 90px 1fr;gap:6px;margin-bottom:7px}
+.af-in{
+  background:rgba(255,255,255,.05);border:1px solid var(--border2);border-radius:7px;
+  padding:7px 9px;color:var(--text);font-family:var(--M);font-size:.74rem;outline:none;transition:border-color .2s;
+}
+.af-in:focus{border-color:rgba(204,0,0,.4)}
+.af-sel{background:rgba(255,255,255,.06);border:1px solid var(--border2);border-radius:7px;padding:7px;color:var(--text);font-family:var(--M);font-size:.74rem;outline:none}
+.af-btn{
+  width:100%;background:var(--red3);border:1px solid rgba(204,0,0,.28);border-radius:7px;
+  color:var(--red2);padding:8px;font-family:var(--D);font-size:.88rem;letter-spacing:2px;cursor:pointer;transition:background .14s;
+}
+.af-btn:hover{background:rgba(204,0,0,.24)}
+
+/* ─── EMPTY / LOADING ───────────────────────── */
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;gap:9px;padding:24px;text-align:center;color:var(--muted2)}
+.e-ico{font-size:2rem;opacity:.3}
+.e-txt{font-family:var(--M);font-size:.73rem;line-height:1.65}
+.dots{display:flex;justify-content:center;padding:18px;gap:5px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--red);opacity:.25;animation:dBounce .8s ease-in-out infinite}
+.dot:nth-child(2){animation-delay:.14s}
+.dot:nth-child(3){animation-delay:.28s}
+@keyframes dBounce{0%,80%,100%{transform:scale(.35);opacity:.2}40%{transform:scale(1);opacity:1}}
+
+/* ─── TOAST ─────────────────────────────────── */
+#toast{
+  position:fixed;bottom:20px;right:20px;z-index:9000;
+  display:flex;align-items:center;gap:9px;
+  padding:10px 15px;border-radius:10px;background:var(--bg4);border:1px solid var(--border2);
+  font-family:var(--M);font-size:.77rem;box-shadow:0 8px 36px rgba(0,0,0,.65);
+  transform:translateY(68px) scale(.94);opacity:0;
+  transition:transform .25s cubic-bezier(.34,1.56,.64,1),opacity .2s;pointer-events:none;max-width:310px;
+}
+#toast.show{transform:translateY(0) scale(1);opacity:1;pointer-events:auto}
+#toast.ok {border-color:rgba(61,221,136,.3);color:var(--green)}
+#toast.err{border-color:rgba(204,0,0,.3);color:var(--red2)}
+#toast.inf{border-color:rgba(74,173,255,.3);color:var(--blue)}
+.t-x{margin-left:3px;cursor:pointer;opacity:.45;font-size:.95rem}
+.t-x:hover{opacity:1}
+
+/* ─── CONFIRM ───────────────────────────────── */
+#conf-ov{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.76);backdrop-filter:blur(7px);display:none;align-items:center;justify-content:center}
+#conf-ov.open{display:flex}
+.conf-box{background:var(--bg3);border:1px solid rgba(204,0,0,.24);border-radius:14px;padding:26px 28px;width:min(370px,94vw);text-align:center;box-shadow:0 0 55px rgba(204,0,0,.1);animation:cIn .2s ease}
+@keyframes cIn{from{transform:scale(.88);opacity:0}to{transform:scale(1);opacity:1}}
+.cf-ico{font-size:1.9rem;margin-bottom:7px}
+.cf-ttl{font-family:var(--D);font-size:1.35rem;letter-spacing:2px;margin-bottom:5px}
+.cf-msg{font-family:var(--M);font-size:.73rem;color:var(--muted);margin-bottom:18px;line-height:1.5;word-break:break-all}
+.cf-btns{display:flex;gap:9px}
+.cf-btn{flex:1;padding:10px;border:none;border-radius:8px;font-family:var(--D);font-size:.95rem;letter-spacing:2px;cursor:pointer;transition:.14s}
+.cf-cancel{background:rgba(255,255,255,.07);color:var(--muted)}
+.cf-cancel:hover{background:rgba(255,255,255,.12)}
+.cf-ok{background:var(--red);color:#fff;box-shadow:0 4px 14px rgba(204,0,0,.32)}
+.cf-ok:hover{background:#df0000}
+
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.07);border-radius:2px}
+</style>
+</head>
+<body>
+
+<!-- ════ LOCK SCREEN ════ -->
+<div id="lock">
+  <div class="scan-line"></div>
+  <div class="scan-line"></div>
+  <div class="lock-logo">LiquidType</div>
+  <div class="lock-sub">Database Editor</div>
+  <div class="lock-card" id="lock-card">
+    <div class="lc-icon">🔐</div>
+    <div class="lc-title">Admin Access</div>
+    <div class="lc-hint">Password verified via Firebase only</div>
+
+    <div id="lk-loading">
+      <div class="spin"></div>
+      <div class="spin-txt">Connecting to Firebase…</div>
+    </div>
+
+    <div id="lk-setup">
+      ⚠ No editor password found.<br><br>
+      In <b>Firebase Console</b> create:<br><br>
+      Collection: <b><code>config</code></b><br>
+      Document:&nbsp;&nbsp;<b><code>passwords</code></b><br>
+      Field:&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<b><code>editor</code></b> = <code>your_password</code>
+    </div>
+
+    <div id="lk-form">
+      <div class="lk-lbl">Access Key</div>
+      <div class="lk-iw">
+        <span class="lk-ico">🗝</span>
+        <input class="lk-input" type="password" id="pw-in"
+          placeholder="••••••••" onkeydown="if(event.key==='Enter')tryUnlock()">
+      </div>
+      <div class="lk-err" id="lk-err">&nbsp;</div>
+      <button class="lk-btn" onclick="tryUnlock()">ENTER →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ════ APP ════ -->
+<div id="app" style="display:none">
+
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <span class="tb-logo">LT</span>
+    <span class="tb-div">/</span>
+    <span class="tb-name">LIQUIDBASE</span>
+    <div class="tb-crumb" id="tb-crumb">
+      <span class="crumb-col" id="crumb-col"></span>
+      <span class="crumb-sl">/</span>
+      <span class="crumb-doc" id="crumb-doc"></span>
+    </div>
+    <div class="tb-r">
+      <span class="tb-sync" id="tb-sync"></span>
+      <div class="live-pill lp-on" id="live-pill">
+        <div class="ld"></div>
+        <span id="live-txt">LIVE</span>
+      </div>
+      <span class="tb-proj">liquidtipe</span>
+    </div>
+  </div>
+
+  <!-- EDITOR -->
+  <div class="layout">
+
+    <!-- COL 1: COLLECTIONS -->
+    <div class="panel">
+      <div class="ph">
+        <span class="ph-t lit">COLLECTIONS</span>
+        <span class="ph-cnt" id="col-cnt">0</span>
+      </div>
+      <div class="pb" id="col-list">
+        <div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>
+      </div>
+      <div class="pf">
+        <div class="add-row">
+          <input class="mini-in" id="new-col" placeholder="add collection…"
+            onkeydown="if(event.key==='Enter')addCollection()">
+          <button class="mini-btn" onclick="addCollection()">＋</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- COL 2: DOCUMENTS -->
+    <div class="panel">
+      <div class="ph">
+        <span class="ph-t" id="docs-ph">DOCUMENTS</span>
+        <span class="rt-pill" id="rt-pill">● LIVE</span>
+        <span class="ph-cnt" id="doc-cnt" style="display:none">0</span>
+      </div>
+      <div class="sw" id="doc-sw">
+        <div class="si">
+          <input id="doc-search" placeholder="Filter documents…"
+            oninput="filterDocs(this.value)">
+        </div>
+      </div>
+      <div class="pb" id="doc-list">
+        <div class="empty">
+          <div class="e-ico">📁</div>
+          <div class="e-txt">Select a collection<br>to browse documents</div>
+        </div>
+      </div>
+      <div class="pf" id="doc-pf" style="display:none">
+        <div class="doc-pf-lbl">New document ID (blank = auto)</div>
+        <div class="add-row">
+          <input class="mini-in" id="new-doc-id" placeholder="custom-id or leave blank…"
+            onkeydown="if(event.key==='Enter')addDocument()">
+          <button class="mini-btn" onclick="addDocument()">＋</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- COL 3: FIELDS -->
+    <div class="panel">
+      <div class="ph">
+        <span class="ph-t" id="fields-ph">FIELDS</span>
+        <span class="unsaved-pill" id="unsaved-pill">● UNSAVED</span>
+      </div>
+      <div class="doc-bar" id="doc-bar">
+        <span class="db-id" id="db-id">—</span>
+        <button class="bb g" onclick="saveAllEdits()">💾 Save All</button>
+        <button class="bb r" onclick="deleteSelectedDoc()">🗑 Delete</button>
+      </div>
+      <div class="pb" id="field-panel">
+        <div class="empty">
+          <div class="e-ico">📄</div>
+          <div class="e-txt">Select a document<br>to view and edit its fields</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- TOAST -->
+<div id="toast">
+  <span id="toast-msg">—</span>
+  <span class="t-x" onclick="hideToast()">✕</span>
+</div>
+
+<!-- CONFIRM -->
+<div id="conf-ov" onclick="if(event.target===this)closeConfirm()">
+  <div class="conf-box">
+    <div class="cf-ico" id="cf-ico">⚠️</div>
+    <div class="cf-ttl" id="cf-ttl">Are you sure?</div>
+    <div class="cf-msg" id="cf-msg"></div>
+    <div class="cf-btns">
+      <button class="cf-btn cf-cancel" onclick="closeConfirm()">Cancel</button>
+      <button class="cf-btn cf-ok" id="cf-ok">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ══════════════════════════════════════════════
+   FIREBASE INIT
+══════════════════════════════════════════════ */
+firebase.initializeApp({
+  apiKey:            "AIzaSyBgppLaWv-3M9IsCzUtDD5Z8pqUxPtdPLk",
+  authDomain:        "liquidtipe.firebaseapp.com",
+  projectId:         "liquidtipe",
+  storageBucket:     "liquidtipe.firebasestorage.app",
+  messagingSenderId: "765092878295",
+  appId:             "1:765092878295:web:e63bf4df58cee3141d5d92",
+  measurementId:     "G-LBG7V8D1WL"
+});
+const db  = firebase.firestore();
+const API_KEY    = "AIzaSyBgppLaWv-3M9IsCzUtDD5Z8pqUxPtdPLk";
+const PROJECT_ID = "liquidtipe";
+
+/* ══════════════════════════════════════════════
+   STATE
+══════════════════════════════════════════════ */
+const S = {
+  pw: null,             // loaded ONLY from Firestore – never hard-coded
+  collections: [],      // auto-discovered via REST API
+  colCounts: {},
+  activeCol: null,
+  activeDocs: [],
+  filteredDocs: [],
+  activeDocId: null,
+  activeDocData: {},
+  editBuffer: {},
+  colListener: null,
+  lastSync: null,
+};
+
+/* ══════════════════════════════════════════════
+   STEP 1 — LOAD PASSWORD FROM FIRESTORE
+   Password lives at: config/passwords { editor: "..." }
+   It is NEVER in this source code.
+══════════════════════════════════════════════ */
+(async () => {
+  try {
+    const doc = await db.collection('config').doc('passwords').get();
+    if (doc.exists && doc.data().editor) {
+      S.pw = doc.data().editor;
+      document.getElementById('lk-loading').style.display = 'none';
+      document.getElementById('lk-form').style.display = 'block';
+      setTimeout(() => document.getElementById('pw-in').focus(), 60);
+    } else {
+      document.getElementById('lk-loading').style.display = 'none';
+      document.getElementById('lk-setup').style.display = 'block';
+    }
+  } catch(err) {
+    document.getElementById('lk-loading').innerHTML =
+      `<div style="font-family:var(--M);font-size:.7rem;color:#ff5555;text-align:center;letter-spacing:1px">
+        Firebase connection error:<br>${he(err.message)}</div>`;
+  }
+})();
+
+function tryUnlock() {
+  if (!S.pw) return;
+  const v = document.getElementById('pw-in').value;
+  if (v === S.pw) {
+    document.getElementById('lock').style.display = 'none';
+    document.getElementById('app').style.display  = 'flex';
+    startSyncClock();
+    discoverCollections(); // ← auto-discover ALL real collections from Firebase
+  } else {
+    const card = document.getElementById('lock-card');
+    document.getElementById('lk-err').textContent = 'Access denied — wrong key';
+    card.classList.remove('shake'); void card.offsetWidth;
+    card.classList.add('shake');
+    document.getElementById('pw-in').value = '';
+    setTimeout(() => document.getElementById('pw-in').focus(), 50);
+  }
+}
+
+/* ══════════════════════════════════════════════
+   STEP 2 — DISCOVER ALL ROOT COLLECTIONS
+   Strategy:
+   1. Try the Firestore REST listCollectionIds API (fastest, gets everything)
+   2. If that fails (rate-limited, rules, etc.) — probe each collection
+      directly via the SDK. Any collection that responds with ≥1 doc is real.
+══════════════════════════════════════════════ */
+
+// Exact collection names from your Firebase project.
+// All probed in parallel — any that have documents will appear.
+const PROBE_COLS = [
+  'codes','config','credits','dms','dpthemes','gardenSeeds',
+  'messages','presence','reports','royal_logs','royal_petitions',
+  'rules','settings','shopItems','slavery_requests','teams',
+  'trades','updatelog','users',
+];
+
+async function discoverCollections() {
+  setLive('sync');
+  document.getElementById('col-list').innerHTML =
+    `<div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>`;
+
+  // ── Try REST API first ──────────────────────
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents:listCollectionIds?key=${API_KEY}`;
+    const res  = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pageSize: 200 })
+    });
+    if (!res.ok) throw new Error(`${res.status}`);
+    const data = await res.json();
+    const ids  = (data.collectionIds || []).sort();
+    if (ids.length > 0) {
+      await loadCollections(ids);
+      return; // success — done
+    }
+  } catch(_) {
+    // REST failed — fall through to SDK probe
+  }
+
+  // ── Fallback: probe via SDK ─────────────────
+  // Tries to get 1 document from each candidate collection.
+  // Collections that respond with data are real; others are silently skipped.
+  showToast('inf', 'ℹ Scanning collections via SDK…');
+  try {
+    const results = await Promise.allSettled(
+      PROBE_COLS.map(col =>
+        db.collection(col).limit(1).get()
+          .then(snap => ({ col, exists: !snap.empty, size: snap.size }))
+      )
+    );
+
+    // A collection "exists" if it returned at least 1 doc
+    const found = results
+      .filter(r => r.status === 'fulfilled' && r.value.exists)
+      .map(r => r.value.col)
+      .sort();
+
+    if (found.length === 0) {
+      document.getElementById('col-list').innerHTML =
+        `<div class="empty"><div class="e-ico">📂</div>
+          <div class="e-txt">No collections detected.<br>Add one below.</div></div>`;
+      setLive('on');
+      return;
+    }
+
+    await loadCollections(found);
+
+  } catch(err) {
+    document.getElementById('col-list').innerHTML =
+      `<div class="empty"><div class="e-ico">⚠️</div>
+        <div class="e-txt" style="color:#ff5555">Could not load collections.<br>${he(err.message)}</div></div>`;
+    setLive('off');
+  }
+}
+
+// Shared loader — populates S.collections and kicks off count fetches
+async function loadCollections(ids) {
+  S.collections = ids;
+  setLive('on');
+  renderCollections();
+
+  // Fetch real doc counts in parallel (limit 500 for perf)
+  ids.forEach(col => {
+    db.collection(col).get().then(snap => {
+      S.colCounts[col] = snap.size;
+      const badge = document.querySelector(`#ci-${CSS.escape(col)} .ci-cnt`);
+      if (badge) badge.textContent = snap.size;
+    }).catch(() => {});
+  });
+}
+
+/* ══════════════════════════════════════════════
+   LIVE STATUS INDICATOR
+══════════════════════════════════════════════ */
+function setLive(mode) {
+  const p = document.getElementById('live-pill');
+  const t = document.getElementById('live-txt');
+  p.className = `live-pill lp-${mode === 'on' ? 'on' : mode === 'sync' ? 'sync' : 'off'}`;
+  t.textContent = mode === 'on' ? 'LIVE' : mode === 'sync' ? 'SYNCING' : 'OFFLINE';
+  if (mode === 'on') S.lastSync = Date.now();
+}
+
+let syncClk;
+function startSyncClock() {
+  clearInterval(syncClk);
+  syncClk = setInterval(() => {
+    if (!S.lastSync) return;
+    const s = Math.round((Date.now() - S.lastSync) / 1000);
+    document.getElementById('tb-sync').textContent =
+      s < 5 ? 'synced just now' : s < 60 ? `synced ${s}s ago` : `synced ${Math.round(s/60)}m ago`;
+  }, 2000);
+}
+
+/* ══════════════════════════════════════════════
+   BREADCRUMB
+══════════════════════════════════════════════ */
+function updateCrumb() {
+  const el = document.getElementById('tb-crumb');
+  if (!S.activeCol) { el.classList.remove('show'); return; }
+  el.classList.add('show');
+  document.getElementById('crumb-col').textContent = S.activeCol;
+  document.getElementById('crumb-doc').textContent = S.activeDocId || '…';
+}
+
+/* ══════════════════════════════════════════════
+   COLLECTIONS PANEL
+══════════════════════════════════════════════ */
+function renderCollections() {
+  const el = document.getElementById('col-list');
+  document.getElementById('col-cnt').textContent = S.collections.length;
+
+  if (!S.collections.length) {
+    el.innerHTML = `<div class="empty"><div class="e-ico">📂</div><div class="e-txt">No collections yet.<br>Type one below.</div></div>`;
+    return;
+  }
+
+  el.innerHTML = S.collections.map(c => `
+    <div class="col-item ${S.activeCol === c ? 'active' : ''}" id="ci-${CSS.escape(c)}"
+         onclick="selectCollection('${ea(c)}')">
+      <span class="ci-ico">📂</span>
+      <span class="ci-name">${he(c)}</span>
+      <span class="ci-cnt">${S.colCounts[c] ?? '…'}</span>
+    </div>`).join('');
+}
+
+async function addCollection() {
+  const inp  = document.getElementById('new-col');
+  const name = inp.value.trim();
+  if (!name) return;
+  inp.value = '';
+  if (!S.collections.includes(name)) {
+    S.collections.push(name);
+    S.collections.sort();
+  }
+  renderCollections();
+  selectCollection(name);
+}
+
+/* ══════════════════════════════════════════════
+   DOCUMENTS PANEL
+   Uses onSnapshot for real-time updates.
+   Detects added/modified/removed via docChanges().
+══════════════════════════════════════════════ */
+async function selectCollection(col) {
+  S.activeCol   = col;
+  S.activeDocId = null;
+  S.editBuffer  = {};
+
+  if (S.colListener) { S.colListener(); S.colListener = null; }
+
+  renderCollections();
+  updateCrumb();
+  document.getElementById('docs-ph').textContent = he(col).toUpperCase();
+  document.getElementById('doc-list').innerHTML =
+    `<div class="dots"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>`;
+  document.getElementById('doc-sw').style.display   = 'block';
+  document.getElementById('doc-pf').style.display   = 'block';
+  document.getElementById('doc-cnt').style.display  = 'inline';
+  document.getElementById('rt-pill').classList.add('show');
+  resetFieldPanel();
+  setLive('sync');
+
+  let prevIds = new Set();
+
+  try {
+    S.colListener = db.collection(col).onSnapshot(snap => {
+      setLive('on');
+
+      // Flash any docs that changed (real-time updates from the game/other clients)
+      snap.docChanges().forEach(ch => {
+        if (ch.type !== 'added' && prevIds.has(ch.doc.id)) {
+          setTimeout(() => {
+            const el = document.getElementById(`di-${CSS.escape(ch.doc.id)}`);
+            if (el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+          }, 30);
+          // Refresh open doc's fields if no local dirty edits
+          if (S.activeDocId === ch.doc.id && !Object.keys(S.editBuffer).length) {
+            renderFieldEditor(ch.doc.id, ch.doc.data(), true);
+          }
+        }
+      });
+
+      prevIds    = new Set(snap.docs.map(d => d.id));
+      S.activeDocs = snap.docs.map(d => ({ id: d.id, data: d.data() }));
+
+      // Update count badge
+      S.colCounts[col] = S.activeDocs.length;
+      document.getElementById('doc-cnt').textContent = S.activeDocs.length;
+      const cntEl = document.querySelector(`#ci-${CSS.escape(col)} .ci-cnt`);
+      if (cntEl) cntEl.textContent = S.activeDocs.length;
+
+      filterDocs(document.getElementById('doc-search').value || '');
+    }, err => {
+      setLive('off');
+      showToast('err', `⚠ ${err.message}`);
+    });
+  } catch(e) {
+    setLive('off');
+    showToast('err', `⚠ ${e.message}`);
+  }
+}
+
+function filterDocs(q) {
+  q = (q || '').toLowerCase();
+  S.filteredDocs = q
+    ? S.activeDocs.filter(d => d.id.toLowerCase().includes(q))
+    : [...S.activeDocs];
+  renderDocList();
+}
+
+function renderDocList() {
+  const el = document.getElementById('doc-list');
+  if (!S.filteredDocs.length) {
+    el.innerHTML = `<div class="empty"><div class="e-ico">📭</div><div class="e-txt">No documents found</div></div>`;
+    return;
+  }
+  el.innerHTML = S.filteredDocs.map(doc => `
+    <div class="doc-item ${S.activeDocId === doc.id ? 'active' : ''}"
+         id="di-${CSS.escape(doc.id)}"
+         onclick="selectDoc('${ea(doc.id)}')">
+      <div class="di-id">${he(doc.id)}</div>
+      <div class="di-prev">${buildPreview(doc.data)}</div>
+      <div class="di-actions">
+        <button class="di-del"
+          onclick="event.stopPropagation();confirmDeleteDoc('${ea(doc.id)}')">🗑 Delete</button>
+      </div>
+    </div>`).join('');
+}
+
+function buildPreview(data) {
+  return Object.entries(data).slice(0, 4).map(([k, v]) => {
+    const disp = v === null ? 'null'
+               : typeof v === 'object' ? (Array.isArray(v) ? `[${v.length}]` : '{…}')
+               : String(v).slice(0, 24);
+    return `${he(k)}: ${he(disp)}`;
+  }).join('  ·  ') || '(empty)';
+}
+
+async function addDocument() {
+  if (!S.activeCol) return;
+  const inp = document.getElementById('new-doc-id');
+  const id  = inp.value.trim();
+  inp.value = '';
+  try {
+    if (id) {
+      await db.collection(S.activeCol).doc(id).set({});
+      showToast('ok', `✓ Document "${id}" created`);
+      selectDoc(id);
+    } else {
+      const ref = await db.collection(S.activeCol).add({});
+      showToast('ok', `✓ Document "${ref.id}" created`);
+      selectDoc(ref.id);
+    }
+  } catch(e) { showToast('err', `⚠ ${e.message}`); }
+}
+
+/* ══════════════════════════════════════════════
+   FIELD EDITOR
+══════════════════════════════════════════════ */
+function selectDoc(docId) {
+  S.activeDocId = docId;
+  S.editBuffer  = {};
+  updateCrumb();
+  renderDocList();
+  const doc = S.activeDocs.find(d => d.id === docId);
+  document.getElementById('doc-bar').style.display = 'flex';
+  document.getElementById('db-id').textContent = `${S.activeCol}  /  ${docId}`;
+  document.getElementById('fields-ph').textContent = 'FIELDS';
+  updateUnsaved();
+  if (doc) renderFieldEditor(docId, doc.data, false);
+}
+
+// liveRefresh = true when triggered by onSnapshot (not user action)
+function renderFieldEditor(docId, data, liveRefresh) {
+  S.activeDocData = data;
+  const keys = Object.keys(data).sort();
+
+  const rows = keys.map(k => buildFieldRow(k, data[k], liveRefresh)).join('');
+
+  document.getElementById('field-panel').innerHTML = `
+    <div class="fe-inner">
+      ${rows || `<div style="font-family:var(--M);font-size:.74rem;color:var(--muted2);padding:4px 0 12px">— no fields yet —</div>`}
+      <div class="af-box">
+        <div class="af-label">+ Add Field</div>
+        <div class="af-grid">
+          <input class="af-in" id="af-key" placeholder="field name">
+          <select class="af-sel" id="af-type">
+            <option value="string">string</option>
+            <option value="number">number</option>
+            <option value="boolean">boolean</option>
+            <option value="null">null</option>
+            <option value="map">map (JSON)</option>
+            <option value="array">array (JSON)</option>
+          </select>
+          <input class="af-in" id="af-val" placeholder="value">
+        </div>
+        <button class="af-btn" onclick="addField()">＋ ADD FIELD</button>
+      </div>
+    </div>`;
+}
+
+function typeClass(type) {
+  return {string:'ts',number:'tn',boolean:'tb2',null:'tnu',map:'tm',array:'ta'}[type] || 'ts';
+}
+
+function buildFieldRow(key, val, flash) {
+  const type   = inferType(val);
+  const valStr = (type === 'map' || type === 'array')
+    ? JSON.stringify(val, null, 2)
+    : type === 'null' ? 'null' : String(val);
+  const preview = type === 'map'  ? `{${Object.keys(val).length} keys}`
+                : type === 'array'? `[${val.length} items]`
+                : type === 'null' ? 'null'
+                : String(val).slice(0, 30) + (String(val).length > 30 ? '…' : '');
+  const dirty  = !!S.editBuffer[key];
+  const ek     = ea(key);
+  const rows   = (type === 'map' || type === 'array') ? 6 : 2;
+
+  return `
+  <div class="frow ${dirty ? 'dirty' : ''} ${flash ? 'lf' : ''}" id="fr-${CSS.escape(key)}">
+    <div class="frow-h" onclick="toggleField('${ek}')">
+      <div class="dirty-dot"></div>
+      <span class="fw-key">${he(key)}</span>
+      <span class="fw-type ${typeClass(type)}">${type}</span>
+      <span class="fw-prev">${he(preview)}</span>
+      <div class="fw-btns" onclick="event.stopPropagation()">
+        <button class="fw-btn s" onclick="saveField('${ek}')">💾</button>
+        <button class="fw-btn d" onclick="confirmDeleteField('${ek}')">🗑</button>
+      </div>
+    </div>
+    <div class="frow-b">
+      <textarea class="fw-ta" id="fv-${CSS.escape(key)}" rows="${rows}"
+        oninput="markDirty('${ek}')">${he(valStr)}</textarea>
+      <select class="fw-tsel" id="ft-${CSS.escape(key)}">
+        <option value="string"  ${type==='string'  ?'selected':''}>string</option>
+        <option value="number"  ${type==='number'  ?'selected':''}>number</option>
+        <option value="boolean" ${type==='boolean' ?'selected':''}>boolean</option>
+        <option value="null"    ${type==='null'    ?'selected':''}>null</option>
+        <option value="map"     ${type==='map'     ?'selected':''}>map (JSON)</option>
+        <option value="array"   ${type==='array'   ?'selected':''}>array (JSON)</option>
+      </select>
+    </div>
+  </div>`;
+}
+
+function toggleField(key) {
+  const r = document.getElementById(`fr-${CSS.escape(key)}`);
+  if (r) r.classList.toggle('open');
+}
+
+function markDirty(key) {
+  S.editBuffer[key] = true;
+  const r = document.getElementById(`fr-${CSS.escape(key)}`);
+  if (r) r.classList.add('dirty');
+  updateUnsaved();
+}
+
+function updateUnsaved() {
+  const n = Object.keys(S.editBuffer).length;
+  const p = document.getElementById('unsaved-pill');
+  p.classList.toggle('show', n > 0);
+  if (n > 0) p.textContent = `● ${n} UNSAVED`;
+}
+
+async function saveField(key) {
+  if (!S.activeCol || !S.activeDocId) return;
+  try {
+    const ta = document.getElementById(`fv-${CSS.escape(key)}`);
+    const ts = document.getElementById(`ft-${CSS.escape(key)}`);
+    await db.collection(S.activeCol).doc(S.activeDocId)
+            .update({ [key]: cast(ta.value, ts.value) });
+    delete S.editBuffer[key];
+    const r = document.getElementById(`fr-${CSS.escape(key)}`);
+    if (r) r.classList.remove('dirty');
+    updateUnsaved();
+    showToast('ok', `✓ "${key}" saved`);
+  } catch(e) { showToast('err', `⚠ ${e.message}`); }
+}
+
+async function saveAllEdits() {
+  if (!S.activeCol || !S.activeDocId) return;
+  const keys = Object.keys(S.editBuffer);
+  if (!keys.length) { showToast('inf', 'ℹ Nothing pending'); return; }
+  const upd = {};
+  try {
+    for (const k of keys) {
+      const ta = document.getElementById(`fv-${CSS.escape(k)}`);
+      const ts = document.getElementById(`ft-${CSS.escape(k)}`);
+      upd[k] = cast(ta.value, ts.value);
+    }
+    await db.collection(S.activeCol).doc(S.activeDocId).update(upd);
+    S.editBuffer = {};
+    document.querySelectorAll('.frow.dirty').forEach(r => r.classList.remove('dirty'));
+    updateUnsaved();
+    showToast('ok', `✓ Saved ${keys.length} field(s)`);
+  } catch(e) { showToast('err', `⚠ ${e.message}`); }
+}
+
+async function addField() {
+  if (!S.activeCol || !S.activeDocId) return;
+  const key  = document.getElementById('af-key').value.trim();
+  const type = document.getElementById('af-type').value;
+  const raw  = document.getElementById('af-val').value;
+  if (!key) { showToast('err', '⚠ Field name required'); return; }
+  try {
+    await db.collection(S.activeCol).doc(S.activeDocId).update({ [key]: cast(raw, type) });
+    document.getElementById('af-key').value = '';
+    document.getElementById('af-val').value = '';
+    showToast('ok', `✓ Field "${key}" added`);
+  } catch(e) { showToast('err', `⚠ ${e.message}`); }
+}
+
+function confirmDeleteField(key) {
+  showConfirm('🗑', 'Delete Field?',
+    `"${key}" will be removed from document "${S.activeDocId}"`, 'DELETE', async () => {
+      try {
+        const u = {}; u[key] = firebase.firestore.FieldValue.delete();
+        await db.collection(S.activeCol).doc(S.activeDocId).update(u);
+        showToast('ok', `✓ Field "${key}" deleted`);
+      } catch(e) { showToast('err', `⚠ ${e.message}`); }
+    });
+}
+
+function confirmDeleteDoc(docId) {
+  showConfirm('🗑', 'Delete Document?',
+    `"${S.activeCol} / ${docId}" — permanent, cannot be undone.`, 'DELETE', async () => {
+      try {
+        await db.collection(S.activeCol).doc(docId).delete();
+        if (S.activeDocId === docId) { S.activeDocId = null; resetFieldPanel(); }
+        showToast('ok', '✓ Document deleted');
+      } catch(e) { showToast('err', `⚠ ${e.message}`); }
+    });
+}
+
+function deleteSelectedDoc() { if (S.activeDocId) confirmDeleteDoc(S.activeDocId); }
+
+function resetFieldPanel() {
+  S.editBuffer = {}; updateUnsaved();
+  document.getElementById('doc-bar').style.display = 'none';
+  document.getElementById('fields-ph').textContent = 'FIELDS';
+  document.getElementById('field-panel').innerHTML =
+    `<div class="empty"><div class="e-ico">📄</div><div class="e-txt">Select a document<br>to view and edit its fields</div></div>`;
+  updateCrumb();
+}
+
+/* ══════════════════════════════════════════════
+   CONFIRM MODAL
+══════════════════════════════════════════════ */
+function showConfirm(ico, ttl, msg, label, cb) {
+  document.getElementById('cf-ico').textContent = ico;
+  document.getElementById('cf-ttl').textContent = ttl;
+  document.getElementById('cf-msg').textContent = msg;
+  const btn = document.getElementById('cf-ok');
+  btn.textContent = label;
+  btn.onclick = () => { closeConfirm(); cb(); };
+  document.getElementById('conf-ov').classList.add('open');
+}
+function closeConfirm() { document.getElementById('conf-ov').classList.remove('open'); }
+
+/* ══════════════════════════════════════════════
+   TOAST
+══════════════════════════════════════════════ */
+let toastT;
+function showToast(type, msg) {
+  const t = document.getElementById('toast');
+  t.className = `show ${type}`;
+  document.getElementById('toast-msg').textContent = msg;
+  clearTimeout(toastT);
+  toastT = setTimeout(hideToast, 3200);
+}
+function hideToast() { document.getElementById('toast').className = ''; }
+
+/* ══════════════════════════════════════════════
+   HELPERS
+══════════════════════════════════════════════ */
+function inferType(v) {
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'boolean') return 'boolean';
+  if (typeof v === 'number')  return 'number';
+  if (typeof v === 'object')  return Array.isArray(v) ? 'array' : 'map';
+  return 'string';
+}
+
+function cast(raw, type) {
+  switch(type) {
+    case 'number':  return Number(raw);
+    case 'boolean': return raw.trim().toLowerCase() === 'true';
+    case 'null':    return null;
+    case 'map':
+    case 'array':   return JSON.parse(raw);
+    default:        return raw;
+  }
+}
+
+// Escape for HTML attribute string literals (single-quoted onclick)
+function ea(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
+// HTML entity escape
+function he(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+</script>
+</body>
+</html>
